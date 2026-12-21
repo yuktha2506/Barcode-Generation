@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus Frame Barcode Generator</title>
+<style>
+  /* ---------- themes ---------- */
+  :root, :root[data-theme="light"] {
+    color-scheme: light;
+    --ink: #1d2433;
+    --muted: #5b6478;
+    --line: #d9dee8;
+    --bg: #f4f6fa;
+    --card: #ffffff;
+    --field: #ffffff;
+    --hover: #eef3fc;
+    --accent: #1f5fbf;
+    --on-accent: #ffffff;
+    --ok: #1d7a46;
+    --bad: #b3261e;
+    --err-bg: #fdecea;
+    --warn-ink: #7a4b00;
+    --warn-bg: #fff4e0;
+    --warn-line: #d98e04;
+    --shadow: rgba(0, 0, 0, .25);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --ink: #e4e8f0;
+    --muted: #9ba5b8;
+    --line: #2f3747;
+    --bg: #11151c;
+    --card: #1a1f29;
+    --field: #0f1319;
+    --hover: #232c3b;
+    --accent: #4d8dff;
+    --on-accent: #0b1220;
+    --ok: #4fc48c;
+    --bad: #ff7a70;
+    --err-bg: #3a1e1d;
+    --warn-ink: #f2c36e;
+    --warn-bg: #322810;
+    --warn-line: #d99a1f;
+    --shadow: rgba(0, 0, 0, .6);
+  }
+  body, header, .card, input, select, .seg button, button.btn, th, td {
+    transition: background-color .15s, color .15s, border-color .15s;
+  }
+  .theme-switch { margin-left: auto; align-self: center; display: flex; align-items: center; gap: 8px; }
+  .theme-switch .hint { font-size: 12px; }
+  .theme-switch .seg button { padding: 5px 12px; font-size: 12px; white-space: nowrap; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; font-family: "Segoe UI", system-ui, sans-serif; color: var(--ink);
+    background: var(--bg); font-size: 14px;
+  }
+  header {
+    background: var(--card); border-bottom: 1px solid var(--line);
+    padding: 14px 24px; display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap;
+  }
+  header h1 { font-size: 18px; margin: 0; }
+  header span { color: var(--muted); }
+  main {
+    display: grid; grid-template-columns: minmax(340px, 1fr) minmax(320px, 420px);
+    gap: 20px; padding: 20px 24px; max-width: 1200px; margin: 0 auto;
+  }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 18px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; }
+  .card + .card { margin-top: 20px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+  .grid .full { grid-column: 1 / -1; }
+  .trio { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 12px 14px; }
+  @media (max-width: 560px) { .trio { grid-template-columns: 1fr; } }
+  input[readonly] { background: var(--bg); color: var(--muted); cursor: default; }
+  label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 12px; color: var(--muted); }
+  input, select {
+    font: inherit; color: var(--ink); padding: 7px 9px; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--field);
+  }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  .hint { font-weight: 400; color: var(--muted); font-size: 11px; }
+  .row-inline { display: flex; gap: 8px; align-items: center; }
+  .row-inline input { flex: 1; min-width: 0; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; background: var(--field); padding: 8px; font: inherit; cursor: pointer; color: var(--ink); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button:hover:not(.on) { background: var(--hover); }
+  .seg button.on { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.btn {
+    font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--field); cursor: pointer; color: var(--ink);
+  }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.btn:hover:not(:disabled) { background: var(--hover); }
+  button.btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .encoded {
+    font-family: Consolas, monospace; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 8px 10px; word-break: break-all; font-size: 13px;
+  }
+  .verify { font-size: 12px; margin-top: 8px; }
+  .verify.good { color: var(--ok); font-weight: 600; }
+  .checks { list-style: none; padding: 0; margin: 8px 0 0; font-size: 12px; display: grid; gap: 5px; }
+  .checks li { padding: 6px 9px; border-radius: 5px; border-left: 3px solid; }
+  .checks li.e { color: var(--bad); background: var(--err-bg); border-color: var(--bad); }
+  .checks li.w { color: var(--warn-ink); background: var(--warn-bg); border-color: var(--warn-line); }
+  .checks li.n { color: var(--muted); background: var(--bg); border-color: var(--line); }
+  button.btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+  .preview-wrap { display: flex; justify-content: center; padding: 16px; background: var(--bg); border-radius: 6px; }
+
+  /* The label itself (same look as the Excel label) */
+  .label {
+    background: #fff; border: 1.2px solid #000; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 1.5mm; padding: 2mm;
+    font-family: Calibri, "Segoe UI", sans-serif; color: #000;
+  }
+  .label svg { display: block; shape-rendering: crispEdges; }
+  .label .pn { font-weight: 700; font-size: 5.2mm; line-height: 1; }
+  .label .leak { font-weight: 700; font-size: 3.4mm; line-height: 1; }
+
+  .settings { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 6px 6px; text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; background: var(--bg); position: sticky; top: 0; }
+  td.code { font-family: Consolas, monospace; white-space: normal; word-break: break-all; }
+  tr.click { cursor: pointer; }
+  tr.click:hover td { background: var(--hover); }
+  .remark-ok { color: var(--ok); font-weight: 600; }
+  .remark-bad { color: var(--bad); font-weight: 600; }
+  .log-scroll { max-height: 320px; overflow: auto; }
+  .log-section { grid-column: 1 / -1; }
+  .x { border: 0; background: none; color: var(--bad); cursor: pointer; font-size: 14px; }
+
+  #pngDialog {
+    border: 1px solid var(--line); border-radius: 10px; padding: 20px; width: min(420px, 92vw);
+    color: var(--ink); background: var(--card); box-shadow: 0 12px 40px var(--shadow);
+  }
+  #pngDialog::backdrop { background: rgba(10, 14, 22, .55); }
+  #pngDialog h2 { font-size: 16px; margin: 0 0 14px; }
+  .png-frame { display: flex; justify-content: center; padding: 14px; background: var(--bg); border-radius: 6px; }
+  .png-frame img { width: 240px; height: 240px; image-rendering: pixelated; border: 1px solid var(--line); background: #fff; }
+
+  #printArea { display: none; }
+  @media print {
+    /* labels always print black on white, whatever the screen theme */
+    body { background: #fff !important; color: #000; }
+    header, main { display: none !important; }
+    #printArea { display: block; }
+    #printArea .label { border: 0; }
+  }
+</style>
+<style id="pageStyle"></style>
+<script>
+  // Apply the saved theme before the page draws, so it never flashes the wrong colours.
+  (function () {
+    var pref = "system";
+    try { pref = localStorage.getItem("nexusBarcode.theme") || "system"; } catch (e) {}
+    var dark = pref === "dark" || (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  })();
+</script>
+</head>
+<body>
+<header>
+  <h1>Nexus Frame Barcode Generator</h1>
+  <span>Leak test data → Data Matrix label</span>
+  <div class="theme-switch">
+    <span class="hint">Theme</span>
+    <div class="seg" id="themeSeg" role="group" aria-label="Theme">
+      <button type="button" data-theme-pref="light">☀ Light</button>
+      <button type="button" data-theme-pref="dark">☾ Dark</button>
+      <button type="button" data-theme-pref="system">🖥 System</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section>
+    <div class="card">
+      <h2>Leak test data</h2>
+      <div class="grid">
+        <label>Shift
+          <select id="shift">
+            <option value="">Select</option><option>Shift-I</option><option>Shift-II</option><option>Shift-III</option>
+          </select>
+        </label>
+        <label>Date
+          <input type="date" id="date">
+        </label>
+        <label>Operator name
+          <input type="text" id="operator" placeholder="e.g. Satish">
+        </label>
+        <label>Frame SL No
+          <input type="text" id="frameSl" inputmode="numeric" placeholder="e.g. 4608">
+        </label>
+        <div class="full trio">
+          <label>Part number - Lower frame
+            <input type="text" id="partLower" placeholder="e.g. 6492804">
+          </label>
+          <label>Lower leak value (CC)
+            <input type="number" id="lowerLeak" step="0.001" min="0" placeholder="e.g. 0.000">
+          </label>
+          <label>Remarks (lower)
+            <select id="lowerRem"><option value="">Select</option><option>OK</option><option>NOT OK</option></select>
+          </label>
+        </div>
+        <div class="full trio">
+          <label>Part number - Upper frame
+            <input type="text" id="partUpper" placeholder="e.g. 6492806">
+          </label>
+          <label>Upper leak value (CC)
+            <input type="number" id="upperLeak" step="0.001" min="0" placeholder="e.g. 0.000">
+          </label>
+          <label>Remarks (upper)
+            <select id="upperRem"><option value="">Select</option><option>OK</option><option>NOT OK</option></select>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Barcode details</h2>
+      <div class="grid">
+        <label class="full">Label type
+          <div class="seg" id="typeSeg">
+            <button type="button" data-type="corner" class="on">Corner bracket</button>
+            <button type="button" data-type="upper">Upper frame</button>
+            <button type="button" data-type="lower">Lower frame</button>
+          </div>
+        </label>
+        <label id="partWrap">Part number - Corner bracket
+          <input type="text" id="part" placeholder="e.g. 6667212">
+        </label>
+        <label id="framePartWrap" hidden>Part number
+          <input type="text" id="framePartShow" readonly tabindex="-1">
+          <span class="hint" id="framePartHint"></span>
+        </label>
+        <label>Supplier code
+          <input type="text" id="supplier" placeholder="e.g. VAEROIND">
+        </label>
+        <label id="dCodeWrap">D code
+          <input type="text" id="dCode" placeholder="e.g. D27326">
+        </label>
+        <label id="sCodeWrap" hidden>S code
+          <input type="text" id="sCode" placeholder="e.g. S263274608">
+        </label>
+        <label id="dieWrap" hidden>Frame die no
+          <input type="text" id="dieNo" placeholder="e.g. 05">
+        </label>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="card">
+      <h2>Label preview</h2>
+      <div class="preview-wrap"><div id="preview"></div></div>
+      <div style="margin-top:14px">
+        <div class="hint" style="margin-bottom:4px">Encoded text (what the scanner reads)</div>
+        <div class="encoded" id="encoded"></div>
+        <div class="verify" id="verify"></div>
+        <ul class="checks" id="checks"></ul>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="printBtn">Print label</button>
+        <button class="btn" id="pngBtn">Download PNG</button>
+        <button class="btn" id="saveBtn">Save to log</button>
+      </div>
+      <details style="margin-top:14px">
+        <summary class="hint" style="cursor:pointer">Label / printer size</summary>
+        <div class="settings">
+          <label>Label width (mm)<input type="number" id="lw" min="10" step="1"></label>
+          <label>Label height (mm)<input type="number" id="lh" min="10" step="1"></label>
+          <label>Barcode size (mm)<input type="number" id="bs" min="5" step="1"></label>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <section class="card log-section">
+    <h2>Leak test log</h2>
+    <div class="log-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Shift</th><th>Date</th><th>Operator</th><th>Frame SL No</th>
+            <th>Part no - Lower</th><th>Lower leak</th><th>Remarks</th>
+            <th>Part no - Upper</th><th>Upper leak</th><th>Remarks</th>
+            <th>Label</th><th>Barcode text</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="logBody"></tbody>
+      </table>
+    </div>
+    <div class="actions">
+      <button class="btn" id="csvBtn">Export log (CSV for Excel)</button>
+      <button class="btn" id="clearBtn">Clear log</button>
+    </div>
+  </section>
+</main>
+
+<div id="printArea"></div>
+
+<dialog id="pngDialog">
+  <h2>Barcode preview</h2>
+  <div class="png-frame"><img id="pngImg" alt="Barcode preview"></div>
+  <div class="hint" style="margin:12px 0 4px">Encoded text (what the scanner reads)</div>
+  <div class="encoded" id="pngText"></div>
+  <div class="hint" id="pngName" style="margin-top:8px"></div>
+  <div class="actions" style="justify-content:flex-end">
+    <button class="btn" id="pngCancel" type="button">Cancel</button>
+    <button class="btn primary" id="pngOk" type="button">Download</button>
+  </div>
+</dialog>
+
+<script src="datamatrix.js"></script>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+
+  const SETTINGS_KEY = "nexusBarcode.settings";
+  const LOG_KEY = "nexusBarcode.log";
+
+  let type = "corner";
+  let current = null; // { text, modules }
+
+  // ---------- helpers ----------
+  // Leak values are shown exactly as the user typed them.
+  function fmtLeak(v) {
+    return v == null ? "" : String(v).trim();
+  }
+  function fmtDate(iso) {
+    if (!iso) return "";
+    const [y, m, d] = iso.split("-");
+    return `${d}-${m}-${y}`;
+  }
+  const clean = (s) => String(s || "").replace(/[\t\r\n]/g, "").trim();
+
+  // ---------- label rules (from NEXUS FRAME BAR CODE.xlsx) ----------
+  //   Corner bracket : P<part>;D<code>;<supplier>
+  //   Upper / lower  : P<part>;S<YY><day of year><frame SL no>;<supplier>;FRAME DIE NO:<die no>
+  // Every value is typed by the user. The rules below only check the entries;
+  // they never change them.
+  const FRAME_PART = { upper: "6492806", lower: "6492804" };
+  const TYPE_NAME = { corner: "Corner bracket", upper: "Upper frame", lower: "Lower frame" };
+
+  function dayOfYear(y, m, d) {
+    return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 0)) / 86400000);
+  }
+  function dateFromYYDDD(yy, ddd) {
+    const y = 2000 + yy;
+    const dt = new Date(Date.UTC(y, 0, ddd));
+    if (ddd < 1 || dt.getUTCFullYear() !== y) return null;
+    return `${String(dt.getUTCDate()).padStart(2, "0")}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${y}`;
+  }
+
+  // Which part number field feeds the barcode for the current label type.
+  const PART_FIELD = { corner: "part", upper: "partUpper", lower: "partLower" };
+  const PART_FIELD_NAME = { corner: "Part number - Corner bracket", upper: "Part number - Upper frame", lower: "Part number - Lower frame" };
+  function labelPart() {
+    return clean($(PART_FIELD[type]).value);
+  }
+
+  // Returns { text, errors[], warnings[], notes[] }. text is null if there are errors.
+  function buildLabel() {
+    const errors = [], warnings = [], notes = [];
+    const part = labelPart();
+    const partName = PART_FIELD_NAME[type];
+    const sup = clean($("supplier").value);
+    const dCode = clean($("dCode").value);
+    const sCode = clean($("sCode").value);
+    const die = clean($("dieNo").value);
+    const frameSl = clean($("frameSl").value);
+    const isFrame = type !== "corner";
+
+    // required fields
+    if (!part) errors.push(`Enter ${partName}.`);
+    if (!sup) errors.push("Enter the supplier code.");
+    if (!isFrame && !dCode) errors.push("Enter the D code.");
+    if (isFrame && !sCode) errors.push("Enter the S code.");
+    if (isFrame && !die) errors.push("Enter the frame die no.");
+    if (isFrame && !fmtLeak($(type === "upper" ? "upperLeak" : "lowerLeak").value))
+      errors.push(`Enter the ${type} leak value (it is printed on the label).`);
+
+    // ";" separates the fields inside the barcode, so it cannot be part of a value
+    const fields = isFrame ? { [partName]: part, "S code": sCode, "Supplier code": sup, "Frame die no": die }
+                           : { [partName]: part, "D code": dCode, "Supplier code": sup };
+    for (const [name, v] of Object.entries(fields)) {
+      if (v.includes(";")) errors.push(`${name} must not contain ";" (it separates the fields in the barcode).`);
+      if (/[^\x20-\x7e]/.test(v)) errors.push(`${name} contains a character that cannot go in the barcode.`);
+      else if (/\s/.test(v)) warnings.push(`${name} contains a space.`);
+      if (/[a-z]/.test(v) && name !== "Supplier code") warnings.push(`${name} has lowercase letters ("${v}"); existing labels use capitals.`);
+    }
+
+    // part number
+    if (/^p/i.test(part)) errors.push(`Type ${partName} without the "P"; it is added automatically.`);
+    else if (part && !/^\d{7}$/.test(part)) warnings.push(`${partName} "${part}" is not 7 digits like the existing labels.`);
+    if (isFrame && part && part !== FRAME_PART[type])
+      warnings.push(`${TYPE_NAME[type]} labels use part ${FRAME_PART[type]}, but ${part} is entered.`);
+    // upper and lower of the same frame must not end up with identical barcodes
+    const pu = clean($("partUpper").value), pl = clean($("partLower").value);
+    if (isFrame && pu && pl && pu === pl)
+      errors.push(`Part number - Upper frame and Part number - Lower frame are both ${pu}. They must be different, otherwise both labels get the same barcode.`);
+    if (!isFrame && (part === FRAME_PART.upper || part === FRAME_PART.lower))
+      warnings.push(`${part} is a frame part number. Corner bracket labels use the bracket part number.`);
+
+    // supplier
+    if (sup && sup !== "VAEROIND") warnings.push(`Supplier code is "${sup}"; all existing labels use VAEROIND.`);
+
+    // D code (meaning not confirmed, so only the shape is checked)
+    if (!isFrame && dCode && !/^D\d{5}$/.test(dCode))
+      warnings.push(`D code "${dCode}" is not "D" + 5 digits like the existing labels (e.g. D27326).`);
+
+    // S code = S + YY + day of year + frame SL no
+    if (isFrame && sCode) {
+      const m = /^S(\d{2})(\d{3})(\d+)$/.exec(sCode);
+      if (!m) {
+        warnings.push(`S code "${sCode}" is not "S" + YY + day of year + frame SL no (e.g. S263274608).`);
+      } else {
+        const sDate = dateFromYYDDD(Number(m[1]), Number(m[2]));
+        if (!sDate) warnings.push(`S code day of year "${m[2]}" is not a valid day.`);
+        else notes.push(`S code reads as date ${sDate}, frame SL no ${m[3]}.`);
+        const dv = $("date").value;
+        if (dv && sDate) {
+          const [y, mo, d] = dv.split("-").map(Number);
+          const expect = String(y % 100).padStart(2, "0") + String(dayOfYear(y, mo, d)).padStart(3, "0");
+          if (expect !== m[1] + m[2])
+            warnings.push(`S code date (${sDate}) does not match the Date field (${fmtDate(dv)}). For that date it would start S${expect}.`);
+        }
+        if (frameSl && m[3] !== frameSl)
+          warnings.push(`S code ends in frame SL no ${m[3]}, but Frame SL No is ${frameSl}.`);
+      }
+    }
+    if (isFrame && die && !/^\d+$/.test(die)) warnings.push(`Frame die no "${die}" is not a number (existing labels use 05).`);
+
+    let text = null;
+    if (!errors.length) {
+      text = isFrame ? `P${part};${sCode};${sup};FRAME DIE NO:${die}` : `P${part};${dCode};${sup}`;
+    }
+    return { text, errors, warnings, notes };
+  }
+
+  // ---------- rendering ----------
+  function svgFor(modules, sizeMm) {
+    const n = modules.length;
+    const q = 1; // quiet zone in modules
+    const total = n + 2 * q;
+    let path = "";
+    for (let r = 0; r < n; r++)
+      for (let c = 0; c < n; c++)
+        if (modules[r][c]) path += `M${c + q} ${r + q}h1v1h-1z`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" width="${sizeMm}mm" height="${sizeMm}mm">` +
+      `<rect width="${total}" height="${total}" fill="#fff"/><path d="${path}" fill="#000"/></svg>`;
+  }
+
+  function labelHtml(modules) {
+    const s = getSettings();
+    const part = labelPart();
+    let leakLine = "";
+    if (type === "upper" || type === "lower") {
+      const v = fmtLeak(type === "upper" ? $("upperLeak").value : $("lowerLeak").value);
+      leakLine = `<div class="leak">LEAK TEST VALUE - ${v || "—"} CC</div>`;
+    }
+    return `<div class="label" style="width:${s.lw}mm;height:${s.lh}mm">` +
+      svgFor(modules, s.bs) +
+      `<div class="pn">(P)${escapeHtml(part)}</div>` + leakLine + `</div>`;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function render() {
+    $("dCodeWrap").hidden = type !== "corner";
+    $("sCodeWrap").hidden = type === "corner";
+    $("dieWrap").hidden = type === "corner";
+    // Frame labels take their part number from the Leak test data card.
+    $("partWrap").hidden = type !== "corner";
+    $("framePartWrap").hidden = type === "corner";
+    if (type !== "corner") {
+      $("framePartShow").value = labelPart();
+      $("framePartShow").placeholder = "not entered yet";
+      $("framePartHint").textContent = `From "${PART_FIELD_NAME[type]}" in Leak test data`;
+    }
+
+    const res = buildLabel();
+    current = null;
+    $("preview").innerHTML = "";
+    $("encoded").textContent = res.text || "—";
+    $("verify").className = "verify";
+    $("verify").textContent = "";
+
+    if (res.text) {
+      try {
+        const sym = DataMatrix.encode(res.text);
+        // Read the generated symbol back and make sure it gives exactly the same text.
+        const back = DataMatrix.decode(sym.modules);
+        if (back !== res.text) throw new Error(`barcode reads back as "${back}"`);
+        current = { text: res.text, modules: sym.modules, warnings: res.warnings };
+        $("preview").innerHTML = labelHtml(sym.modules);
+        $("verify").className = "verify good";
+        $("verify").textContent = `✓ Barcode verified: Data Matrix ${sym.size}×${sym.size}, reads back exactly as the text above.`;
+      } catch (e) {
+        res.errors.push("Barcode could not be generated correctly: " + e.message);
+      }
+    }
+
+    $("checks").innerHTML =
+      res.errors.map((m) => `<li class="e">${escapeHtml(m)}</li>`).join("") +
+      res.warnings.map((m) => `<li class="w">${escapeHtml(m)}</li>`).join("") +
+      res.notes.map((m) => `<li class="n">${escapeHtml(m)}</li>`).join("");
+    ["printBtn", "pngBtn", "saveBtn"].forEach((id) => ($(id).disabled = !current));
+  }
+
+  // Ask before using a label that has warnings.
+  function okToUse(action) {
+    if (!current) return false;
+    if (!current.warnings.length) return true;
+    return confirm(`This label has ${current.warnings.length} warning(s):\n\n• ${current.warnings.join("\n• ")}\n\n${action} anyway?`);
+  }
+
+  function setType(t) {
+    type = t;
+    document.querySelectorAll("#typeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.type === t));
+    render();
+  }
+
+  // ---------- settings ----------
+  function getSettings() {
+    return {
+      lw: Number($("lw").value) || 60,
+      lh: Number($("lh").value) || 45,
+      bs: Number($("bs").value) || 28,
+    };
+  }
+  function loadSettings() {
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch (e) {}
+    $("lw").value = s.lw || 60;
+    $("lh").value = s.lh || 45;
+    $("bs").value = s.bs || 28;
+  }
+  function saveSettings() {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(getSettings()));
+  }
+
+  // ---------- print / png ----------
+  function printLabel() {
+    if (!okToUse("Print")) return;
+    const s = getSettings();
+    $("pageStyle").textContent = `@page { size: ${s.lw}mm ${s.lh}mm; margin: 0; }`;
+    $("printArea").innerHTML = labelHtml(current.modules);
+    window.print();
+  }
+
+  // Step 1: build the PNG and show it in a preview window.
+  let pendingPng = null; // { url, name }
+  function previewPng() {
+    if (!okToUse("Download")) return;
+    const n = current.modules.length, q = 2, px = 12;
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = (n + 2 * q) * px;
+    const g = cv.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
+    g.fillStyle = "#000";
+    for (let r = 0; r < n; r++)
+      for (let c = 0; c < n; c++)
+        if (current.modules[r][c]) g.fillRect((c + q) * px, (r + q) * px, px, px);
+    const name = `${current.text.split(";").slice(0, 2).join("_").replace(/[\\/:*?"<>|]/g, "-")}.png`;
+    pendingPng = { url: cv.toDataURL("image/png"), name };
+    $("pngImg").src = pendingPng.url;
+    $("pngText").textContent = current.text;
+    $("pngName").textContent = `${name} · ${cv.width} × ${cv.height} px`;
+    $("pngDialog").showModal();
+  }
+
+  // Step 2: save only after the user confirms.
+  function confirmPng() {
+    if (!pendingPng) return;
+    const a = document.createElement("a");
+    a.download = pendingPng.name;
+    a.href = pendingPng.url;
+    a.click();
+    closePng();
+  }
+  function closePng() {
+    pendingPng = null;
+    $("pngDialog").close();
+  }
+
+  // ---------- log ----------
+  function getLog() {
+    try { return JSON.parse(localStorage.getItem(LOG_KEY)) || []; } catch (e) { return []; }
+  }
+  function setLog(l) { localStorage.setItem(LOG_KEY, JSON.stringify(l)); renderLog(); }
+
+  function saveToLog() {
+    if (!okToUse("Save")) return;
+    const l = getLog();
+    l.unshift({
+      shift: $("shift").value, date: $("date").value, operator: clean($("operator").value),
+      frameSl: clean($("frameSl").value), lowerLeak: fmtLeak($("lowerLeak").value), lowerRem: $("lowerRem").value,
+      upperLeak: fmtLeak($("upperLeak").value), upperRem: $("upperRem").value,
+      part: labelPart(), cornerPart: clean($("part").value),
+      partLower: clean($("partLower").value), partUpper: clean($("partUpper").value),
+      supplier: clean($("supplier").value), type,
+      dCode: $("dCode").value, sCode: $("sCode").value, dieNo: $("dieNo").value, code: current.text,
+    });
+    setLog(l);
+  }
+
+  function remCell(r) {
+    return `<td class="${r === "OK" ? "remark-ok" : r ? "remark-bad" : ""}">${escapeHtml(r || "")}</td>`;
+  }
+  function renderLog() {
+    const l = getLog();
+    $("logBody").innerHTML = l.length ? l.map((e, i) =>
+      `<tr class="click" data-i="${i}">` +
+      `<td>${escapeHtml(e.shift)}</td><td>${fmtDate(e.date)}</td><td>${escapeHtml(e.operator)}</td>` +
+      `<td>${escapeHtml(e.frameSl)}</td>` +
+      `<td>${escapeHtml(e.partLower || "")}</td><td>${e.lowerLeak ? e.lowerLeak + " CC" : ""}</td>${remCell(e.lowerRem)}` +
+      `<td>${escapeHtml(e.partUpper || "")}</td><td>${e.upperLeak ? e.upperLeak + " CC" : ""}</td>${remCell(e.upperRem)}` +
+      `<td>${escapeHtml(TYPE_NAME[e.type] || "")}</td><td class="code">${escapeHtml(e.code)}</td>` +
+      `<td><button class="x" data-del="${i}" title="Delete">✕</button></td></tr>`
+    ).join("") : `<tr><td colspan="13" class="hint">No entries yet. Use “Save to log” after generating a label.</td></tr>`;
+  }
+
+  function loadEntry(e) {
+    $("shift").value = e.shift; $("date").value = e.date; $("operator").value = e.operator;
+    $("frameSl").value = e.frameSl; $("lowerLeak").value = e.lowerLeak; $("lowerRem").value = e.lowerRem;
+    $("upperLeak").value = e.upperLeak; $("upperRem").value = e.upperRem;
+    // entries saved before the separate upper/lower part fields existed only have e.part
+    const t = e.type || "corner";
+    $("part").value = e.cornerPart ?? (t === "corner" ? e.part : "");
+    $("partLower").value = e.partLower ?? (t === "lower" ? e.part : "");
+    $("partUpper").value = e.partUpper ?? (t === "upper" ? e.part : "");
+    $("supplier").value = e.supplier; $("dieNo").value = e.dieNo || "";
+    $("dCode").value = e.dCode || ""; $("sCode").value = e.sCode || "";
+    setType(e.type || "corner");
+  }
+
+  function exportCsv() {
+    const l = getLog();
+    if (!l.length) return alert("The log is empty.");
+    const head = ["SHIFT", "DATE", "OPERATOR NAME", "FRAME SLNO NUMBER",
+      "PART NUMBER - LOWER FRAME", "LOWER LEAK VALUE", "REMARKS",
+      "PART NUMBER - UPPER FRAME", "UPPER LEAK VALUE", "REMARKS",
+      "LABEL TYPE", "LABEL PART NUMBER", "BARCODE TEXT"];
+    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = l.slice().reverse().map((e) => [e.shift, fmtDate(e.date), e.operator, e.frameSl,
+      e.partLower || "", e.lowerLeak ? e.lowerLeak + " CC" : "", e.lowerRem,
+      e.partUpper || "", e.upperLeak ? e.upperLeak + " CC" : "", e.upperRem,
+      TYPE_NAME[e.type] || "", e.part, e.code].map(q).join(","));
+    const blob = new Blob(["\ufeff" + [head.map(q).join(","), ...rows].join("\r\n")], { type: "text/csv" });
+    const a = document.createElement("a");
+    a.download = `leak-test-log-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.href = URL.createObjectURL(blob);
+    a.click();
+  }
+
+  // ---------- theme ----------
+  const THEME_KEY = "nexusBarcode.theme";
+  const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  function getThemePref() {
+    try { return localStorage.getItem(THEME_KEY) || "system"; } catch (e) { return "system"; }
+  }
+  function applyTheme(pref) {
+    const dark = pref === "dark" || (pref === "system" && darkQuery.matches);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    document.querySelectorAll("#themeSeg button").forEach((b) => {
+      const on = b.dataset.themePref === pref;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on);
+    });
+  }
+  document.querySelectorAll("#themeSeg button").forEach((b) =>
+    b.addEventListener("click", () => {
+      try { localStorage.setItem(THEME_KEY, b.dataset.themePref); } catch (e) {}
+      applyTheme(b.dataset.themePref);
+    }));
+  // "System" follows Windows light/dark mode live
+  darkQuery.addEventListener("change", () => { if (getThemePref() === "system") applyTheme("system"); });
+  applyTheme(getThemePref());
+
+  // ---------- wire up ----------
+  loadSettings();
+
+  document.querySelectorAll("input, select").forEach((el) => el.addEventListener("input", render));
+  ["lw", "lh", "bs"].forEach((id) => $(id).addEventListener("change", saveSettings));
+  document.querySelectorAll("#typeSeg button").forEach((b) => b.addEventListener("click", () => setType(b.dataset.type)));
+  $("printBtn").addEventListener("click", printLabel);
+  $("pngBtn").addEventListener("click", previewPng);
+  $("pngOk").addEventListener("click", confirmPng);
+  $("pngCancel").addEventListener("click", closePng);
+  $("pngDialog").addEventListener("cancel", () => { pendingPng = null; }); // Esc key
+  $("pngDialog").addEventListener("click", (ev) => { if (ev.target === $("pngDialog")) closePng(); });
+  $("saveBtn").addEventListener("click", saveToLog);
+  $("csvBtn").addEventListener("click", exportCsv);
+  $("clearBtn").addEventListener("click", () => { if (confirm("Delete all log entries?")) setLog([]); });
+  $("logBody").addEventListener("click", (ev) => {
+    const del = ev.target.closest("[data-del]");
+    const l = getLog();
+    if (del) { ev.stopPropagation(); l.splice(Number(del.dataset.del), 1); setLog(l); return; }
+    const tr = ev.target.closest("tr[data-i]");
+    if (tr) loadEntry(l[Number(tr.dataset.i)]);
+  });
+
+  render();
+  renderLog();
+})();
+</script>
+</body>
+</html>
