@@ -1,10 +1,3 @@
-/*
- * Data Matrix ECC200 encoder (ASCII encodation, square symbols 10x10 .. 104x104).
- * No dependencies, works offline. Usage:
- *   const sym = DataMatrix.encode("P6667212;D27326;VAEROIND");
- *   sym.size      -> modules per side (e.g. 20)
- *   sym.modules   -> array[row][col] of booleans (true = dark)
- */
 (function (root) {
   "use strict";
 
