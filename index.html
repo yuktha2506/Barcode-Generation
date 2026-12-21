@@ -134,6 +134,41 @@
   .log-section { grid-column: 1 / -1; }
   .x { border: 0; background: none; color: var(--bad); cursor: pointer; font-size: 14px; }
 
+  /* report preview: looks like the printed sheet in every theme */
+  .report-controls { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; }
+  .report-controls label { min-width: 180px; }
+  .report-wrap { background: var(--bg); border-radius: 6px; padding: 16px; overflow-x: auto; }
+  .rep {
+    background: #fff; color: #000; font-family: "Times New Roman", Times, serif; font-weight: 700;
+    width: 900px; margin: 0 auto; padding: 18px 28px 22px; box-shadow: 0 1px 4px rgba(0, 0, 0, .15);
+  }
+  .rep-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; border-bottom: 2px solid #2e5496; padding-bottom: 8px; }
+  .rep-brand { color: #1f3864; font-size: 22px; }
+  .rep-title { color: #1f3864; font-size: 26px; }
+  .rep-info { text-align: right; font-size: 14px; line-height: 1.35; }
+  .rep-tables { display: flex; justify-content: space-between; margin-top: 16px; }
+  .rep-side { width: 380px; text-align: center; }
+  .rep-side .t { font-size: 18px; }
+  .rep-side .c { font-size: 12px; margin-bottom: 6px; }
+  .rep table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  .rep th, .rep td { border: 1px solid #000; padding: 4px 6px; text-align: center; white-space: nowrap; position: static; color: #000; }
+  .rep th { background: #f8cbad; font-weight: 700; }
+  .rep td { background: #fff; }
+  .rep .empty { color: #777; font-weight: 400; }
+  .rep-none { color: var(--muted); font-size: 13px; padding: 8px 0; }
+  .err { color: var(--bad); font-size: 12px; font-weight: 600; min-height: 0; margin-bottom: 6px; }
+  .err:empty { display: none; }
+  .rep { color-scheme: light; }
+  .rep-edit { display: flex; justify-content: flex-end; align-items: center; gap: 6px; color: #000; font-size: 14px; font-weight: 700; flex-direction: row; }
+  .rep-edit input {
+    font: 700 14px "Times New Roman", Times, serif; color: #000; background: #fff;
+    border: 1px dashed #9aa7bd; border-radius: 4px; padding: 1px 4px; width: 132px;
+  }
+  .rep-edit input[type="time"] { width: 98px; }
+  .rep-edit input:hover { border-color: #2e5496; background: #f3f7ff; }
+  .rep-edit input:focus { outline: 2px solid #2e5496; outline-offset: 0; border-style: solid; }
+  #repShiftLine:empty { display: none; }
+
   #pngDialog {
     border: 1px solid var(--line); border-radius: 10px; padding: 20px; width: min(420px, 92vw);
     color: var(--ink); background: var(--card); box-shadow: 0 12px 40px var(--shadow);
@@ -300,6 +335,30 @@
       <button class="btn" id="clearBtn">Clear log</button>
     </div>
   </section>
+
+  <section class="card log-section">
+    <h2>Leak test report</h2>
+    <div class="report-controls">
+      <label>Report date
+        <select id="repDate"></select>
+      </label>
+      <label>Shift
+        <select id="repShift">
+          <option value="">All shifts</option><option>Shift-I</option><option>Shift-II</option><option>Shift-III</option>
+        </select>
+      </label>
+      <div class="actions" style="margin:0">
+        <button class="btn primary" id="xlsxBtn">Download Excel</button>
+        <button class="btn" id="pdfBtn">Download PDF</button>
+      </div>
+    </div>
+    <div class="hint" style="margin:10px 0 8px">
+      Built from the entries saved in the leak test log for the chosen date. Each frame appears once; if it was saved more
+      than once, the latest leak values are used. DATE and TIME in the report header can be changed by clicking on them.
+    </div>
+    <div class="err" id="repNote"></div>
+    <div class="report-wrap"><div id="reportPreview"></div></div>
+  </section>
 </main>
 
 <div id="printArea"></div>
@@ -317,6 +376,7 @@
 </dialog>
 
 <script src="datamatrix.js"></script>
+<script src="report.js"></script>
 <script>
 (function () {
   "use strict";
@@ -596,7 +656,156 @@
   function getLog() {
     try { return JSON.parse(localStorage.getItem(LOG_KEY)) || []; } catch (e) { return []; }
   }
-  function setLog(l) { localStorage.setItem(LOG_KEY, JSON.stringify(l)); renderLog(); }
+  function setLog(l) { localStorage.setItem(LOG_KEY, JSON.stringify(l)); renderLog(); refreshReportDates(); }
+
+  // ---------- leak test report (Excel / PDF) ----------
+  const pad2 = (n) => String(n).padStart(2, "0");
+  function nowStamp() {
+    const d = new Date();
+    return { date: `${pad2(d.getDate())}-${pad2(d.getMonth() + 1)}-${d.getFullYear()}`, time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}` };
+  }
+  // Report leak values with 3 decimals, like the PPT; anything non-numeric is shown as typed.
+  const repLeak = (v) => (/^-?\d+(\.\d+)?$/.test(String(v).trim()) ? Number(v).toFixed(3) : String(v));
+
+  // DATE and TIME printed in the report header. Editable in the preview;
+  // they start as the chosen report date and the current time, and are
+  // reset only when a different report date is chosen.
+  // All of this is saved in the browser, so a refresh keeps the edits.
+  const REPORT_KEY = "nexusBarcode.report";
+  const repHead = { forDate: null, date: "", time: "" };
+  let savedRepDate = "";
+  (function loadReportState() {
+    try {
+      const s = JSON.parse(localStorage.getItem(REPORT_KEY)) || {};
+      if (s.forDate) Object.assign(repHead, { forDate: s.forDate, date: s.date || "", time: s.time || "" });
+      savedRepDate = s.repDate || "";
+      if (s.repShift != null) $("repShift").value = s.repShift;
+    } catch (e) {}
+  })();
+  function saveReportState() {
+    try {
+      localStorage.setItem(REPORT_KEY, JSON.stringify({
+        repDate: $("repDate").value, repShift: $("repShift").value,
+        forDate: repHead.forDate, date: repHead.date, time: repHead.time,
+      }));
+    } catch (e) {}
+  }
+  function resetReportHead() {
+    const d = new Date();
+    repHead.forDate = $("repDate").value;
+    repHead.date = $("repDate").value;
+    repHead.time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    saveReportState();
+  }
+
+  function refreshReportDates() {
+    const sel = $("repDate");
+    const keep = sel.value || savedRepDate;
+    const dates = [...new Set(getLog().map((e) => e.date).filter(Boolean))].sort().reverse();
+    sel.innerHTML = dates.length
+      ? dates.map((d) => `<option value="${d}">${fmtDate(d)}</option>`).join("")
+      : `<option value="">No saved entries yet</option>`;
+    if (dates.includes(keep)) sel.value = keep;
+    if (repHead.forDate !== sel.value) resetReportHead();
+    renderReport();
+  }
+
+  function reportData() {
+    const date = $("repDate").value, shift = $("repShift").value;
+    if (!date) return null;
+    const frames = new Map();
+    // oldest first, so later saves of the same frame win
+    getLog().slice().reverse()
+      .filter((e) => e.date === date && (!shift || e.shift === shift) && clean(e.frameSl))
+      .forEach((e) => {
+        const k = clean(e.frameSl);
+        const f = frames.get(k) || { frameSl: k, lower: "", upper: "" };
+        if (e.lowerLeak) f.lower = e.lowerLeak;
+        if (e.upperLeak) f.upper = e.upperLeak;
+        frames.set(k, f);
+      });
+    const list = [...frames.values()].sort((a, b) =>
+      (Number(a.frameSl) - Number(b.frameSl)) || a.frameSl.localeCompare(b.frameSl));
+    const stamp = nowStamp();
+    return {
+      date: fmtDate(repHead.date), time: repHead.time, shift, generated: `${stamp.date} ${stamp.time}`,
+      lower: list.filter((f) => f.lower).map((f) => ({ frameSl: f.frameSl, leak: repLeak(f.lower) })),
+      upper: list.filter((f) => f.upper).map((f) => ({ frameSl: f.frameSl, leak: repLeak(f.upper) })),
+    };
+  }
+
+  // The header (with the editable DATE / TIME fields) is built once, so typing
+  // in it is never interrupted; only the tables are redrawn.
+  function ensureReportShell() {
+    if ($("repEditDate")) return;
+    $("reportPreview").innerHTML =
+      `<div class="rep"><div class="rep-head"><div class="rep-brand">MICRO-TECH</div><div class="rep-title">LEAK TEST DATA</div>` +
+      `<div class="rep-info">` +
+      `<label class="rep-edit">DATE : <input type="date" id="repEditDate" title="Click to change the date printed on the report"></label>` +
+      `<label class="rep-edit">TIME : <input type="time" id="repEditTime" title="Click to change the time printed on the report"></label>` +
+      `<div id="repShiftLine"></div></div></div>` +
+      `<div class="rep-tables" id="repTables"></div></div>`;
+    $("repEditDate").addEventListener("input", (e) => { repHead.date = e.target.value; saveReportState(); updateReportButtons(); });
+    $("repEditTime").addEventListener("input", (e) => { repHead.time = e.target.value; saveReportState(); updateReportButtons(); });
+  }
+
+  function updateReportButtons() {
+    const rep = reportData();
+    const empty = !rep || (!rep.lower.length && !rep.upper.length);
+    const missing = rep && (!repHead.date || !repHead.time);
+    ["xlsxBtn", "pdfBtn"].forEach((id) => ($(id).disabled = empty || missing));
+    $("repNote").textContent = missing ? "Enter the DATE and TIME in the report header before downloading." : "";
+  }
+
+  function renderReport() {
+    const rep = reportData();
+    if (!rep) {
+      $("reportPreview").innerHTML = `<div class="rep-none">Save leak test entries to the log to build a report.</div>`;
+      updateReportButtons();
+      return;
+    }
+    ensureReportShell();
+    if ($("repEditDate").value !== repHead.date) $("repEditDate").value = repHead.date;
+    if ($("repEditTime").value !== repHead.time) $("repEditTime").value = repHead.time;
+    $("repShiftLine").textContent = rep.shift ? `SHIFT : ${rep.shift}` : "";
+    const table = (title, color, list) =>
+      `<div class="rep-side"><div class="t">${title}</div><div class="c">${color}</div><table>` +
+      `<tr><th>SL NO</th><th>Frame SL No</th><th>Leak rate&nbsp; in cc</th></tr>` +
+      (list.length ? list.map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.frameSl)}</td><td>${escapeHtml(r.leak)}</td></tr>`).join("")
+                   : `<tr><td colspan="3" class="empty">No entries</td></tr>`) +
+      `</table></div>`;
+    $("repTables").innerHTML = table("Lower Frame", "COLOR:YELLOW", rep.lower) + table("Upper Frame", "COLOR:WHITE", rep.upper);
+    updateReportButtons();
+  }
+
+  // text width for the PDF's Times fonts (Times New Roman has the same widths)
+  const measureCtx = document.createElement("canvas").getContext("2d");
+  function measurePdf(text, size, bold) {
+    measureCtx.font = `${bold ? "bold " : ""}100px "Times New Roman", Times, serif`;
+    return (measureCtx.measureText(String(text)).width / 100) * size;
+  }
+
+  function saveBytes(bytes, name, mime) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  function reportFileName(rep, ext) {
+    return `Leak Test Data ${rep.date}${rep.shift ? " " + rep.shift : ""}.${ext}`;
+  }
+  function downloadXlsx() {
+    const rep = reportData();
+    if (!rep || !repHead.date || !repHead.time) return;
+    saveBytes(LeakReport.buildXlsx(rep), reportFileName(rep, "xlsx"),
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  }
+  function downloadPdf() {
+    const rep = reportData();
+    if (!rep || !repHead.date || !repHead.time) return;
+    saveBytes(LeakReport.buildPdf(rep, measurePdf), reportFileName(rep, "pdf"), "application/pdf");
+  }
 
   function saveToLog() {
     if (!okToUse("Save")) return;
@@ -700,6 +909,10 @@
   $("pngDialog").addEventListener("click", (ev) => { if (ev.target === $("pngDialog")) closePng(); });
   $("saveBtn").addEventListener("click", saveToLog);
   $("csvBtn").addEventListener("click", exportCsv);
+  $("xlsxBtn").addEventListener("click", downloadXlsx);
+  $("pdfBtn").addEventListener("click", downloadPdf);
+  $("repDate").addEventListener("change", () => { resetReportHead(); renderReport(); });
+  $("repShift").addEventListener("change", () => { saveReportState(); renderReport(); });
   $("clearBtn").addEventListener("click", () => { if (confirm("Delete all log entries?")) setLog([]); });
   $("logBody").addEventListener("click", (ev) => {
     const del = ev.target.closest("[data-del]");
@@ -711,6 +924,7 @@
 
   render();
   renderLog();
+  refreshReportDates();
 })();
 </script>
 </body>
